@@ -35,6 +35,14 @@ export class UniversalFormScanner {
       for (const pf of platformFields) {
         pf.platformId = adapter.platformId;
         pf.frameId = frameId;
+        if (!pf.mappedProfileKey) {
+          const match = matchFieldToProfile(pf);
+          pf.mappedProfileKey = match.canonicalKey;
+          pf.confidenceScore = match.confidenceScore;
+          pf.confidenceTier = match.confidenceTier;
+          pf.isAmbiguous = match.isAmbiguous;
+          pf.ambiguityReason = match.ambiguityReason;
+        }
         mergedFields.push(pf);
       }
     }

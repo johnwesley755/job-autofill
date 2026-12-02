@@ -310,4 +310,76 @@ describe('Autofill Engine Modules', () => {
       expect(fills[2].approved).toBe(false);
     });
   });
+
+  describe('ControlHandlerRegistry and ARIA controls', () => {
+    it('sets role="textbox" and contenteditable values properly', async () => {
+      const { controlHandlerRegistry, setAriaTextboxValue } = await import('../src/filling/controlRegistry');
+      
+      const ariaBox = document.createElement('div');
+      ariaBox.setAttribute('role', 'textbox');
+      ariaBox.contentEditable = 'true';
+      container.appendChild(ariaBox);
+
+      const res = setAriaTextboxValue(ariaBox, 'Experienced React Developer');
+      expect(res.success).toBe(true);
+      expect(ariaBox.textContent).toBe('Experienced React Developer');
+
+      const field: DetectedField = {
+        id: 'aria_1',
+        type: 'text',
+        label: 'Summary',
+        isRequired: true,
+        isDisabled: false,
+        isVisible: true,
+        selector: '[role="textbox"]',
+        currentValue: '',
+      };
+
+      const result = await controlHandlerRegistry.execute(ariaBox, 'Senior Fullstack Engineer', undefined, {
+        fieldType: field.type,
+      });
+      expect(result.success).toBe(true);
+      expect(result.verified).toBe(true);
+      expect(ariaBox.textContent).toBe('Senior Fullstack Engineer');
+    });
+
+    it('selects ARIA radio buttons using ControlHandlerRegistry', async () => {
+      const { controlHandlerRegistry } = await import('../src/filling/controlRegistry');
+
+      const group = document.createElement('div');
+      group.setAttribute('role', 'radiogroup');
+
+      const radio1 = document.createElement('div');
+      radio1.setAttribute('role', 'radio');
+      radio1.setAttribute('data-value', 'Remote');
+      radio1.setAttribute('aria-checked', 'false');
+
+      const radio2 = document.createElement('div');
+      radio2.setAttribute('role', 'radio');
+      radio2.setAttribute('data-value', 'Onsite');
+      radio2.setAttribute('aria-checked', 'false');
+
+      group.appendChild(radio1);
+      group.appendChild(radio2);
+      container.appendChild(group);
+
+      const field: DetectedField = {
+        id: 'radio_aria',
+        type: 'radio-group',
+        label: 'Work Mode',
+        isRequired: true,
+        isDisabled: false,
+        isVisible: true,
+        selector: '[role="radiogroup"]',
+        currentValue: '',
+      };
+
+      const result = await controlHandlerRegistry.execute(radio1, 'Remote', [radio1, radio2], {
+        fieldType: field.type,
+      });
+      expect(result.success).toBe(true);
+      expect(result.verified).toBe(true);
+      expect(radio1.getAttribute('aria-checked')).toBe('true');
+    });
+  });
 });

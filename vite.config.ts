@@ -1,9 +1,31 @@
-import { defineConfig } from 'vite';
+import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
+import { buildSync } from 'esbuild';
+
+function bundleContentScriptPlugin(): Plugin {
+  return {
+    name: 'bundle-content-script',
+    closeBundle() {
+      // Build content script as a standalone, self-contained IIFE bundle with NO external imports or exports
+      buildSync({
+        entryPoints: [resolve(__dirname, 'src/content/index.ts')],
+        bundle: true,
+        outfile: resolve(__dirname, 'dist/content.js'),
+        format: 'iife',
+        platform: 'browser',
+        target: 'es2022',
+        minify: false,
+        alias: {
+          '@': resolve(__dirname, './src'),
+        },
+      });
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), bundleContentScriptPlugin()],
   resolve: {
     alias: {
       '@': resolve(__dirname, './src'),
@@ -18,15 +40,11 @@ export default defineConfig({
         popup: resolve(__dirname, 'popup.html'),
         sidepanel: resolve(__dirname, 'sidepanel.html'),
         background: resolve(__dirname, 'src/background/index.ts'),
-        content: resolve(__dirname, 'src/content/index.ts'),
       },
       output: {
         entryFileNames: (chunkInfo) => {
           if (chunkInfo.name === 'background') {
             return 'background.js';
-          }
-          if (chunkInfo.name === 'content') {
-            return 'content.js';
           }
           return 'assets/[name]-[hash].js';
         },

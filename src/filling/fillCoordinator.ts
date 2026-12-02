@@ -1,12 +1,7 @@
 import { scanRegistry } from '../scanner/elementRegistry';
 import { isElementVisible } from '../scanner/classifier';
-import { setNativeInputValue } from './nativeSetter';
-import { setNativeSelectValue } from './selectHandler';
-import { setRadioGroupValue } from './radioHandler';
-import { setCheckboxValue } from './checkboxHandler';
-import { setAriaRadioValue, setAriaCheckboxValue } from './ariaControlHandlers';
-import { setCustomComboboxValue } from './customComboboxHandler';
 import { adapterRegistry } from '../adapters/adapterRegistry';
+import { controlHandlerRegistry } from './controlRegistry';
 import { DetectedField } from '../scanner/types';
 
 export type FillFieldStatus =
@@ -322,78 +317,28 @@ export async function executeFillInstructions(
         }
       }
 
-      // 2. Standard native & ARIA control fill fallback if not handled by adapter
+      // 2. Universal control handler execution if not handled by adapter
       if (!adapterHandled && !interactionStarted) {
-        const isAriaRadioGroup = reg.groupedElements && reg.groupedElements.length > 0 && (role === 'radio' || reg.groupedElements[0]?.getAttribute('role') === 'radio');
-        const isAriaCheckboxGroup = reg.groupedElements && reg.groupedElements.length > 0 && (role === 'checkbox' || reg.groupedElements[0]?.getAttribute('role') === 'checkbox');
+        const execRes = await controlHandlerRegistry.execute(el, instr.proposedValue, reg.groupedElements, {
+          overwriteExisting: Boolean(instr.overwriteExisting),
+          fieldType: reg.fieldType,
+        });
 
-        if (isAriaRadioGroup && reg.groupedElements) {
-          const res = setAriaRadioValue(reg.groupedElements, instr.proposedValue as any);
-          if (!res.success) {
-            results.push({
-              fieldId: instr.fieldId,
-              status: 'rejected_by_site',
-              message: `Could not match or select ARIA radio option for "${String(instr.proposedValue)}".`,
-            });
-            failedCount++;
-            continue;
-          }
-        } else if (isAriaCheckboxGroup && reg.groupedElements) {
-          const res = setAriaCheckboxValue(reg.groupedElements, instr.proposedValue as any, Boolean(instr.overwriteExisting));
-          if (!res.success) {
-            results.push({
-              fieldId: instr.fieldId,
-              status: 'rejected_by_site',
-              message: `Could not match or select ARIA checkbox option for "${String(instr.proposedValue)}".`,
-            });
-            failedCount++;
-            continue;
-          }
-        } else if (reg.groupedElements && reg.groupedElements.length > 0) {
-          if (inputType === 'radio') {
-            setRadioGroupValue(reg.groupedElements as HTMLInputElement[], instr.proposedValue as any);
-          } else {
-            setCheckboxValue(
-              reg.groupedElements as HTMLInputElement[],
-              instr.proposedValue as any,
-              Boolean(instr.overwriteExisting)
-            );
-          }
-        } else if (tagName === 'select') {
-          setNativeSelectValue(el as HTMLSelectElement, String(instr.proposedValue));
-        } else if (
-          role === 'combobox' ||
-          role === 'listbox' ||
-          reg.fieldType === 'custom-select' ||
-          el.getAttribute('aria-haspopup') === 'listbox'
-        ) {
-          const comboHandled = await setCustomComboboxValue(el, instr.proposedValue as any);
-          if (!comboHandled) {
-            results.push({
-              fieldId: instr.fieldId,
-              status: 'rejected_by_site',
-              message: `Could not select value "${String(instr.proposedValue)}" in custom combobox.`,
-            });
-            failedCount++;
-            continue;
-          }
-        } else if (tagName === 'input' && inputType === 'checkbox') {
-          setCheckboxValue(
-            [el as HTMLInputElement],
-            instr.proposedValue as any,
-            Boolean(instr.overwriteExisting)
-          );
-        } else if (tagName === 'input' || tagName === 'textarea') {
-          setNativeInputValue(el as HTMLInputElement | HTMLTextAreaElement, instr.proposedValue as any);
-        } else if (el.isContentEditable) {
-          el.innerText = String(instr.proposedValue);
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-          el.dispatchEvent(new Event('change', { bubbles: true }));
-        } else {
+        if (!execRes.applied) {
           results.push({
             fieldId: instr.fieldId,
             status: 'unsupported_control',
-            message: `Custom or unsupported control type: <${tagName} role="${role}">.`,
+            message: execRes.failureReason || `Custom or unsupported control type: <${tagName} role="${role}">.`,
+          });
+          failedCount++;
+          continue;
+        }
+
+        if (!execRes.success) {
+          results.push({
+            fieldId: instr.fieldId,
+            status: 'rejected_by_site',
+            message: execRes.failureReason || `Control refused interaction with value "${String(instr.proposedValue)}".`,
           });
           failedCount++;
           continue;

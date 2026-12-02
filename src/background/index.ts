@@ -188,6 +188,138 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // Check host permission for origin
+  if (message.type === 'CHECK_HOST_PERMISSION') {
+    const origin = message.origin;
+    if (!origin) {
+      sendResponse({ granted: false, origin: '' });
+      return true;
+    }
+    (async () => {
+      try {
+        const urlPattern = origin.endsWith('/') ? `${origin}*` : `${origin}/*`;
+        const granted = await chrome.permissions.contains({
+          origins: [urlPattern],
+        });
+        sendResponse({ granted, origin });
+      } catch (err: any) {
+        sendResponse({ granted: false, origin, error: err.message });
+      }
+    })();
+    return true;
+  }
+
+  // Request optional host permission for an origin (Must be initiated from user gesture in dashboard/popup)
+  if (message.type === 'REQUEST_HOST_PERMISSION') {
+    const origin = message.origin;
+    if (!origin) {
+      sendResponse({ granted: false, origin: '', error: 'No origin provided.' });
+      return true;
+    }
+    (async () => {
+      try {
+        const urlPattern = origin.endsWith('/') ? `${origin}*` : `${origin}/*`;
+        const granted = await chrome.permissions.request({
+          origins: [urlPattern],
+        });
+        sendResponse({ granted, origin });
+      } catch (err: any) {
+        sendResponse({ granted: false, origin, error: err.message });
+      }
+    })();
+    return true;
+  }
+
+  // User-triggered programmatic content script injection into target tab / frames
+  if (message.type === 'ENSURE_CONTENT_SCRIPT') {
+    const targetTabId = message.tabId;
+    const frameIds: number[] = message.frameIds && message.frameIds.length > 0 ? message.frameIds : [0];
+
+    (async () => {
+      const injectedFrames: number[] = [];
+      const failedFrames: Array<{ frameId: number; error: string }> = [];
+
+      for (const fId of frameIds) {
+        try {
+          const sendOptions = fId > 0 ? { frameId: fId } : undefined;
+
+          // First ping to see if content script is already alive
+          const isAlive = await new Promise<boolean>((resolve) => {
+            chrome.tabs.sendMessage(targetTabId, { type: 'PING_CONTENT', frameId: fId }, sendOptions as any, (res) => {
+              if (chrome.runtime.lastError || !res || res.status !== 'READY') {
+                resolve(false);
+              } else {
+                resolve(true);
+              }
+            });
+          });
+
+          if (isAlive) {
+            injectedFrames.push(fId);
+            continue;
+          }
+
+          // If not alive, dynamically inject via chrome.scripting
+          if (chrome.scripting && chrome.scripting.executeScript) {
+            try {
+              const execRes = await chrome.scripting.executeScript({
+                target: {
+                  tabId: targetTabId,
+                  frameIds: [fId],
+                },
+                files: ['content.js'],
+              });
+              console.log('[AutoApply bg] executeScript returned:', execRes);
+            } catch (execErr: any) {
+              console.warn('[AutoApply bg] chrome.scripting.executeScript threw:', execErr);
+              failedFrames.push({ frameId: fId, error: `executeScript error: ${execErr?.message || String(execErr)}` });
+              continue;
+            }
+
+            // Confirm injection with a follow-up ping (with retries for script initialization)
+            let confirmed = false;
+            let lastPingError = '';
+            for (let attempt = 0; attempt < 5; attempt++) {
+              await new Promise((r) => setTimeout(r, 60));
+              confirmed = await new Promise<boolean>((resolve) => {
+                chrome.tabs.sendMessage(targetTabId, { type: 'PING_CONTENT', frameId: fId }, sendOptions as any, (res) => {
+                  if (chrome.runtime.lastError) {
+                    lastPingError = chrome.runtime.lastError.message || 'unknown runtime error';
+                    resolve(false);
+                  } else if (!res || res.status !== 'READY') {
+                    lastPingError = `unexpected response: ${JSON.stringify(res)}`;
+                    resolve(false);
+                  } else {
+                    resolve(true);
+                  }
+                });
+              });
+              if (confirmed) break;
+            }
+
+            if (confirmed) {
+              injectedFrames.push(fId);
+            } else {
+              failedFrames.push({ frameId: fId, error: `Injected script did not respond to PING_CONTENT: ${lastPingError}` });
+            }
+          } else {
+            failedFrames.push({ frameId: fId, error: 'chrome.scripting API is not available.' });
+          }
+        } catch (err: any) {
+          console.warn('[AutoApply bg] executeScript error:', err);
+          failedFrames.push({ frameId: fId, error: err.message || 'executeScript failed' });
+        }
+      }
+
+      sendResponse({
+        success: injectedFrames.length > 0,
+        injectedFrames,
+        failedFrames,
+      });
+    })();
+    return true;
+  }
+
   // Phase 1: Frame Discovery
   if (message.type === 'DISCOVER_FRAMES') {
     const targetTabId = message.tabId;

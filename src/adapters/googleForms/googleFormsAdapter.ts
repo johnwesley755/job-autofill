@@ -46,6 +46,66 @@ export class GoogleFormsAdapter implements FormAdapter {
 
       idx++;
 
+      // Check for Grid (Multiple-choice grid or Checkbox grid)
+      const gridRows = Array.from(container.querySelectorAll('[role="radiogroup"], tr[role="row"], div[role="row"]')) as HTMLElement[];
+      const isGrid = gridRows.length > 1 && container.querySelector('[role="rowgroup"], table, [role="grid"]');
+
+      if (isGrid) {
+        gridRows.forEach((row, rowIdx) => {
+          const rowLabelEl = row.querySelector('[role="rowheader"], td:first-child, div[dir="auto"], [class*="rowHeader"]');
+          const rowLabelText = rowLabelEl?.textContent?.trim() || `Row ${rowIdx + 1}`;
+          const combinedQuestion = `${questionText} - ${rowLabelText}`;
+
+          const rowRadios = Array.from(row.querySelectorAll('[role="radio"], input[type="radio"]')) as HTMLElement[];
+          if (rowRadios.length > 0 && !scanRegistry.hasElement(rowRadios[0])) {
+            const fieldId = `gf_grid_radio_${idx}_${rowIdx}`;
+            let checkedVal = '';
+            const options = rowRadios.map((r) => {
+              const isChecked = r.getAttribute('aria-checked') === 'true' || (r as HTMLInputElement).checked;
+              const val =
+                r.getAttribute('data-value') ||
+                r.getAttribute('aria-label') ||
+                r.closest('label')?.textContent?.trim() ||
+                r.textContent?.trim() ||
+                '';
+              if (isChecked) checkedVal = val;
+              return { label: val, value: val };
+            });
+
+            scanRegistry.register(fieldId, rowRadios[0], checkedVal, rowRadios, {
+              fieldType: 'radio-group',
+              platformId: this.platformId,
+              options,
+            });
+
+            const field: DetectedField = {
+              id: fieldId,
+              scanSessionId: sessionId,
+              name: `gf_grid_radio_${idx}_${rowIdx}`,
+              type: 'radio-group',
+              label: combinedQuestion,
+              options,
+              isRequired,
+              isVisible: true,
+              isDisabled: false,
+              isReadOnly: false,
+              currentValue: checkedVal,
+              selector: `[role="radiogroup"] [role="radio"]`,
+              platformId: this.platformId,
+            };
+
+            const match = matchFieldToProfile(field);
+            field.mappedProfileKey = match.canonicalKey;
+            field.confidenceScore = match.confidenceScore;
+            field.confidenceTier = match.confidenceTier;
+            field.isAmbiguous = match.isAmbiguous;
+            field.ambiguityReason = match.ambiguityReason;
+            fields.push(field);
+          }
+        });
+        continue;
+      }
+
       // 1. Text input / Short answer / Date / Time
       const textInput = container.querySelector(
         'input[type="text"], input[type="email"], input[type="tel"], input[type="number"], input[type="date"], input[type="time"]'

@@ -74,12 +74,16 @@ export interface DiscoveredFrameInfo {
   frameId: number;
   url: string;
   error?: string;
+  isInjected?: boolean;
 }
 
 export type MessageType =
   | 'PING_CONTENT'
   | 'PING_BACKGROUND'
   | 'GET_ACTIVE_APPLICATION_TAB'
+  | 'ENSURE_CONTENT_SCRIPT'
+  | 'REQUEST_HOST_PERMISSION'
+  | 'CHECK_HOST_PERMISSION'
   | 'OPEN_DASHBOARD_TAB'
   | 'DISCOVER_FRAMES'
   | 'SCAN_FRAME_SUMMARY'
@@ -91,6 +95,7 @@ export type MessageType =
 // Payload Types
 export interface PingContentRequest {
   type: 'PING_CONTENT';
+  frameId?: number;
 }
 
 export interface PingContentResponse {
@@ -98,6 +103,40 @@ export interface PingContentResponse {
   url: string;
   title: string;
   isIframe?: boolean;
+  frameId?: number;
+}
+
+export interface EnsureContentScriptRequest {
+  type: 'ENSURE_CONTENT_SCRIPT';
+  tabId: number;
+  frameIds?: number[];
+}
+
+export interface EnsureContentScriptResponse {
+  success: boolean;
+  injectedFrames: number[];
+  failedFrames: Array<{ frameId: number; error: string }>;
+}
+
+export interface CheckHostPermissionRequest {
+  type: 'CHECK_HOST_PERMISSION';
+  origin: string;
+}
+
+export interface CheckHostPermissionResponse {
+  granted: boolean;
+  origin: string;
+}
+
+export interface RequestHostPermissionRequest {
+  type: 'REQUEST_HOST_PERMISSION';
+  origin: string;
+}
+
+export interface RequestHostPermissionResponse {
+  granted: boolean;
+  origin: string;
+  error?: string;
 }
 
 export interface DiscoverFramesRequest {
@@ -160,6 +199,9 @@ export interface TabFormMutatedBroadcast {
 
 export type AutoApplyMessage =
   | PingContentRequest
+  | EnsureContentScriptRequest
+  | CheckHostPermissionRequest
+  | RequestHostPermissionRequest
   | DiscoverFramesRequest
   | GetActiveApplicationTabRequest
   | ScanFormSummaryRequest

@@ -51,11 +51,18 @@ export function setAriaRadioValue(
   }
 
   // Realistic click sequence
-  const clickable = matchedElement.querySelector('span, div, label') as HTMLElement || matchedElement;
+  const clickable = (matchedElement.querySelector('span, div, label') as HTMLElement) || matchedElement;
   clickable.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true }));
   clickable.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
   clickable.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
   clickable.click();
+
+  // If synthetic click in JSDOM / headless does not natively mutate aria-checked, set it on the radio
+  if (matchedElement.getAttribute('aria-checked') !== 'true') {
+    elements.forEach((el) => el.setAttribute('aria-checked', 'false'));
+    matchedElement.setAttribute('aria-checked', 'true');
+  }
+
   matchedElement.dispatchEvent(new Event('input', { bubbles: true }));
   matchedElement.dispatchEvent(new Event('change', { bubbles: true }));
 

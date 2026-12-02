@@ -109,83 +109,94 @@ export const FormScannerTab: React.FC = () => {
           setInaccessibleFramesCount(discoverRes.inaccessibleFramesCount);
         }
 
-        const aggregatedFields: DetectedField[] = [];
-        let completedFrames = 0;
-        let masterSessionId = '';
-        let primaryPlatformId = 'generic';
-        const frameSessions: Record<number, string> = {};
+        // Step 2b: Ensure content script is injected and alive in all target frames
+        chrome.runtime.sendMessage(
+          { type: 'ENSURE_CONTENT_SCRIPT', tabId, frameIds },
+          (ensureRes) => {
+            console.log('[FormScannerTab] ENSURE_CONTENT_SCRIPT response:', JSON.stringify(ensureRes));
+            const aggregatedFields: DetectedField[] = [];
+            let completedFrames = 0;
+            let masterSessionId = '';
+            let primaryPlatformId = 'generic';
+            const frameSessions: Record<number, string> = {};
 
-        // Scan each frame specifically
-        frameIds.forEach((fId) => {
-          chrome.tabs.sendMessage(
-            tabId,
-            { type: 'SCAN_FORM_SUMMARY', frameId: fId },
-            { frameId: fId },
-            (response) => {
-              completedFrames++;
-              if (!chrome.runtime.lastError && response && response.fields) {
-                if (!masterSessionId && response.scanSessionId) {
-                  masterSessionId = response.scanSessionId;
-                }
-                if (response.scanSessionId) {
-                  frameSessions[fId] = response.scanSessionId;
-                }
-                if (response.platformId && response.platformId !== 'generic') {
-                  primaryPlatformId = response.platformId;
-                }
-                for (const field of response.fields) {
-                  field.frameId = fId;
-                  field.scanSessionId = response.scanSessionId;
-                  // Deduplicate fields that might appear identical across frames
-                  const isDuplicate = aggregatedFields.some(
-                    (af) => af.id === field.id && af.label === field.label
-                  );
-                  if (!isDuplicate) {
-                    aggregatedFields.push(field);
+            // Scan each frame specifically
+            frameIds.forEach((fId) => {
+              const sendOptions = fId > 0 ? { frameId: fId } : undefined;
+              chrome.tabs.sendMessage(
+                tabId,
+                { type: 'SCAN_FORM_SUMMARY', frameId: fId },
+                sendOptions as any,
+                (response) => {
+                  completedFrames++;
+                  if (chrome.runtime.lastError) {
+                    console.warn(`[FormScannerTab] Error scanning frame ${fId}:`, chrome.runtime.lastError.message);
+                  }
+                  if (!chrome.runtime.lastError && response && response.fields) {
+                    if (!masterSessionId && response.scanSessionId) {
+                      masterSessionId = response.scanSessionId;
+                    }
+                    if (response.scanSessionId) {
+                      frameSessions[fId] = response.scanSessionId;
+                    }
+                    if (response.platformId && response.platformId !== 'generic') {
+                      primaryPlatformId = response.platformId;
+                    }
+                    for (const field of response.fields) {
+                      field.frameId = fId;
+                      field.scanSessionId = response.scanSessionId;
+                      // Deduplicate fields across frames using frameId + scanSessionId + fieldId
+                      const isDuplicate = aggregatedFields.some(
+                        (af) => af.frameId === fId && af.scanSessionId === response.scanSessionId && af.id === field.id
+                      );
+                      if (!isDuplicate) {
+                        aggregatedFields.push(field);
+                      }
+                    }
+                  }
+
+                  // When all frames have responded
+                  if (completedFrames === frameIds.length) {
+                    const sessionId = masterSessionId || `session-${Date.now()}`;
+                    const currentUrl = tabRes.url || '';
+                    let currentOrigin = '';
+                    let currentPath = '';
+                    try {
+                      const parsed = new URL(currentUrl);
+                      currentOrigin = parsed.origin;
+                      currentPath = parsed.pathname;
+                    } catch {
+                      // Ignore
+                    }
+
+                    // Lock persistent target context for autofill execution
+                    setTargetContext({
+                      tabId,
+                      url: currentUrl,
+                      origin: currentOrigin,
+                      pathname: currentPath,
+                      title: tabRes.title || '',
+                      domain: tabRes.domain || 'job page',
+                      platformId: primaryPlatformId,
+                      scanSessionId: sessionId,
+                      frameSessions,
+                      revision: 1,
+                      timestamp: new Date().toISOString(),
+                      frameId: 0,
+                    });
+
+                    setScanResult({
+                      url: currentUrl,
+                      domain: tabRes.domain || 'job page',
+                      scanSessionId: sessionId,
+                      fields: aggregatedFields,
+                    });
                   }
                 }
-              }
-
-              // When all frames have responded
-              if (completedFrames === frameIds.length) {
-                const sessionId = masterSessionId || `session-${Date.now()}`;
-                const currentUrl = tabRes.url || '';
-                let currentOrigin = '';
-                let currentPath = '';
-                try {
-                  const parsed = new URL(currentUrl);
-                  currentOrigin = parsed.origin;
-                  currentPath = parsed.pathname;
-                } catch {
-                  // Ignore
-                }
-
-                // Lock persistent target context for autofill execution
-                setTargetContext({
-                  tabId,
-                  url: currentUrl,
-                  origin: currentOrigin,
-                  pathname: currentPath,
-                  title: tabRes.title || '',
-                  domain: tabRes.domain || 'job page',
-                  platformId: primaryPlatformId,
-                  scanSessionId: sessionId,
-                  frameSessions,
-                  revision: 1,
-                  timestamp: new Date().toISOString(),
-                  frameId: 0,
-                });
-
-                setScanResult({
-                  url: currentUrl,
-                  domain: tabRes.domain || 'job page',
-                  scanSessionId: sessionId,
-                  fields: aggregatedFields,
-                });
-              }
-            }
-          );
-        });
+              );
+            });
+          }
+        );
       });
     });
   };

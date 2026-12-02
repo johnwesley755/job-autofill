@@ -38,12 +38,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       url: window.location.href,
       title: document.title,
       isIframe,
+      frameId: request.frameId,
     });
     return true;
   }
 
   if (request.type === 'SCAN_FORM_SUMMARY') {
-    const summary = scanner.scan();
+    const summary = scanner.scan(request.frameId || 0);
     summary.url = window.location.href;
     sendResponse(summary);
     return true;

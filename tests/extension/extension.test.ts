@@ -182,16 +182,29 @@ test.describe('Chrome Extension End-to-End in Chromium', () => {
 
     // 4. Open test application page in an external tab and ensure it becomes the active tracked tab
     const appPage = await context.newPage();
+    dashboardPage.on('console', (msg) => console.log('DASHBOARD LOG:', msg.text()));
+    appPage.on('console', (msg) => console.log('APP PAGE LOG:', msg.text()));
+
     await appPage.goto(testUrl);
-    await appPage.waitForLoadState('domcontentloaded');
+    await appPage.waitForLoadState('networkidle');
+
+    // Debug: check inputs directly in appPage
+    const inputsCount = await appPage.evaluate(() => document.querySelectorAll('input').length);
+    console.log('APP PAGE INPUTS COUNT:', inputsCount);
+
+    appPage.on('pageerror', (err) => console.log('APP PAGE ERROR:', err));
+
+    // Let service worker register tab
+    await new Promise((r) => setTimeout(r, 500));
 
     // 5. Focus dashboard and switch to Form Assistant
     await dashboardPage.bringToFront();
     await dashboardPage.getByText('Form Assistant').first().click();
 
     // 6. Seed active tracked tab in extension storage so background finds it reliably
-    await dashboardPage.evaluate(async (_targetUrl) => {
+    const seedResult = await dashboardPage.evaluate(async (_targetUrl) => {
       const allTabs = await chrome.tabs.query({});
+      console.log('ALL TABS IN DASHBOARD:', allTabs.map((t) => ({ id: t.id, url: t.url })));
       const target = allTabs.find((t) => t.url && t.url.includes('/apply/'));
       if (target && target.id) {
         const info = {
@@ -205,8 +218,11 @@ test.describe('Chrome Extension End-to-End in Chromium', () => {
           await chrome.storage.session.set({ autoapply_last_external_tab: info });
         }
         await chrome.storage.local.set({ autoapply_last_external_tab: info });
+        return { success: true, targetId: target.id, url: target.url };
       }
+      return { success: false, totalTabs: allTabs.length };
     }, testUrl);
+    console.log('SEED RESULT:', seedResult);
 
     // Re-trigger GET_ACTIVE_APPLICATION_TAB so UI picks up the newly tracked tab
     await dashboardPage.evaluate(() => {
@@ -220,10 +236,12 @@ test.describe('Chrome Extension End-to-End in Chromium', () => {
     await startBtn.click();
 
     // 7. Verify scan results appear and proceed to review
-    await expect(dashboardPage.getByText(/Scanned Controls/i)).toBeVisible({ timeout: 10000 });
-    const reviewBtn = dashboardPage.getByText(/Review & Fill/i).first();
-    await expect(reviewBtn).toBeVisible();
-    await reviewBtn.click();
+    await expect(dashboardPage.getByText(/Session:/i)).toBeVisible({ timeout: 10000 });
+    
+    // Switch to review tab via subtab button
+    const reviewTabBtn = dashboardPage.getByRole('button', { name: /Review & Fill/i }).first();
+    await expect(reviewTabBtn).toBeVisible({ timeout: 10000 });
+    await reviewTabBtn.click();
 
     // 8. Verify proposed fields and click Fill Approved Fields
     const fillApprovedBtn = dashboardPage.getByRole('button', { name: /Fill.*Approved/i });

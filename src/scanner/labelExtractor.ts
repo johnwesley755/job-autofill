@@ -34,6 +34,14 @@ export function extractFieldLabelDetails(element: Element): LabelExtractionResul
     }
   }
 
+  // 2b. Check name, id, or autocomplete keywords if explicit
+  if (!rawText) {
+    const autocomplete = element.getAttribute('autocomplete');
+    if (autocomplete && autocomplete !== 'off' && autocomplete !== 'on') {
+      rawText = autocomplete.replace(/[-_]/g, ' ');
+    }
+  }
+
   // 3. Check for explicitly linked <label for="...">
   if (!rawText) {
     const id = element.getAttribute('id');

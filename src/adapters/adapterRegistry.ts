@@ -4,6 +4,10 @@ import { MicrosoftFormsAdapter } from './microsoftForms/microsoftFormsAdapter';
 import { ZohoFormsAdapter } from './zohoForms/zohoFormsAdapter';
 import { ZohoRecruitAdapter } from './zohoRecruit/zohoRecruitAdapter';
 import { KekaAdapter } from './keka/kekaAdapter';
+import { GreenhouseAdapter } from './greenhouse/greenhouseAdapter';
+import { LeverAdapter } from './lever/leverAdapter';
+import { WorkdayAdapter } from './workday/workdayAdapter';
+import { AshbyAdapter } from './ashby/ashbyAdapter';
 
 export class AdapterRegistry {
   private adapters: FormAdapter[] = [];
@@ -14,6 +18,10 @@ export class AdapterRegistry {
     this.register(new ZohoFormsAdapter());
     this.register(new ZohoRecruitAdapter());
     this.register(new KekaAdapter());
+    this.register(new GreenhouseAdapter());
+    this.register(new LeverAdapter());
+    this.register(new WorkdayAdapter());
+    this.register(new AshbyAdapter());
   }
 
   public register(adapter: FormAdapter): void {
